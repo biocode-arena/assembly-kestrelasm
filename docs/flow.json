@@ -474,7 +474,7 @@
     {
       "id": "junctions",
       "title": "Trim contig junctions",
-      "detail": "Trim (k−1)/2 per end if all neighbors are ≥500+k bp and ≤1.5× coverage; retain >100 bp; spare circles.",
+      "detail": "Trim (k−1)/2 per end if all neighbors are ≥500+k bp and ≤1.5× contig coverage; retain >100 bp; spare circles.",
       "methods": [],
       "condition": null,
       "drops": null,

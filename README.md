@@ -22,15 +22,12 @@ Rank 4 of 23 in the assembly Software Ranking, feed of 2026-11-11.
 
 *Figure 1. How KestrelAsm works. Steps of the default run in the benchmark, summarised by an LLM from the benchmarked source, each anchored to code lines. Tags name the ontology slot.*
 
-The manifest wrapper selects long-read files when any are present; otherwise it selects short-read files.
-The C++ core stores ACGT segments in two bits per base and estimates canonical k-mer counts with a Bloom prefilter and partitioned hash table.
-It extracts bidirected unitigs, carries prior contig k-mers into successive graphs, and compacts paths after removing tips, simple bubbles, weak branches and short isolated nodes.
-Short reads receive adapter and poly-G trimming and use k=21,33,55,77,99.
-By default, long-read mode downsamples reads whose sampled 19-mer coverage exceeds 40, favoring higher mean read quality by global rank; an estimated error rate sets any higher k values after k=21 and 31.
-Eligible within-read gaps supply mercy k-mers, restricted by default to k=21 and estimated coverage below 10 for long reads.
-Final processing trims qualifying junction overlaps and uses adjacent short-read file pairs to cut contigs at low spanning-pair support.
-It writes FASTA sequences of at least 300 bp.
-Repeat splitting and copy expansion are optional and disabled by default.
+- Selects long-read files when any are present, otherwise short-read files
+- Builds short-read graphs at k=21,33,55,77,99 after adapter and poly-G trimming
+- Downsamples long reads with sampled 19-mer coverage above 40 by default, favoring higher mean read quality
+- Supplies mercy k-mers from eligible gaps, by default at k=21 and estimated coverage below 10 for long reads
+- Leaves optional repeat splitting and copy expansion disabled by default
+- Writes FASTA sequences of at least 300 bp after cutting contigs at sites with low support from spanning short-read pairs
 
 ## Design compared with established tools
 

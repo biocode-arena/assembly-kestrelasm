@@ -89,7 +89,7 @@
 <g data-stage="junctions">
 <rect x="16" y="1200" width="448" height="68" fill="#ffffff" stroke="#c3ccd2" rx="6"/>
 <text x="28" y="1221.04" font-size="14" fill="#202c3a" font-weight="600">Trim contig junctions</text>
-<text x="28" y="1241.32" font-size="12" fill="#56657a">Trim (k−1)/2 per end if all neighbors are ≥500+k bp and ≤1.5×</text>
+<text x="28" y="1241.32" font-size="12" fill="#56657a">Trim (k−1)/2 per end if all neighbors are ≥500+k bp and ≤1.5× contig</text>
 <text x="28" y="1256.32" font-size="12" fill="#56657a">coverage; retain &gt;100 bp; spare circles.</text>
 </g>
 <g data-stage="pairs">
