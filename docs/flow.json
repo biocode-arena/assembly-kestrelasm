@@ -1,0 +1,666 @@
+{
+  "schema_version": "toolrepo-flow/1",
+  "tool": "KestrelAsm",
+  "category": "assembly",
+  "source": {
+    "files": [
+      "build.sh",
+      "run.sh",
+      "src/dbg.hpp",
+      "src/graph.hpp",
+      "src/inflate.hpp",
+      "src/kmer.hpp",
+      "src/main.cpp",
+      "src/pairbreak.hpp",
+      "src/resolve.hpp",
+      "src/seqio.hpp"
+    ]
+  },
+  "author": {
+    "model": "gpt-6-astra",
+    "date": "2026-11-12"
+  },
+  "inputs": [
+    {
+      "id": "manifest",
+      "label": "Read manifest",
+      "format": "TSV: tech and FASTQ paths",
+      "read": true
+    }
+  ],
+  "outputs": [
+    {
+      "id": "contigs",
+      "label": "Contigs",
+      "format": "FASTA"
+    }
+  ],
+  "stages": [
+    {
+      "id": "prepare",
+      "title": "Load and prepare reads",
+      "detail": "Prefer long reads; split at non-ACGT bases. Trim 13-base adapters and ≥10 bp G-rich tails from short reads.",
+      "methods": [],
+      "condition": null,
+      "drops": "short <15 bp; long <200 bp",
+      "reads": [
+        "manifest"
+      ],
+      "evidence": [
+        {
+          "file": "run.sh",
+          "lines": [
+            22,
+            47
+          ],
+          "snippet": "while IFS=$'\\t' read -r sample tech files rest || [ -n \"${sample:-}\" ]; do"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            281,
+            281
+          ],
+          "snippet": "    std::vector<ReadStore*> stores = load_reads(files, 15, getenv(\"KESTREL_NOTRIM\") == nullptr);"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            389,
+            389
+          ],
+          "snippet": "    std::vector<ReadStore*> stores = load_reads(files, 200);"
+        },
+        {
+          "file": "src/seqio.hpp",
+          "lines": [
+            225,
+            240
+          ],
+          "snippet": "    static const char* AD[2] = {\"AGATCGGAAGAGC\", \"CTGTCTCTTATAC\"};"
+        },
+        {
+          "file": "src/seqio.hpp",
+          "lines": [
+            275,
+            278
+          ],
+          "snippet": "        uint8_t c = i < n ? base_code(s[i]) : 4;"
+        }
+      ]
+    },
+    {
+      "id": "coverage",
+      "title": "Estimate coverage and error",
+      "detail": "Sample 1/16 of canonical 19-mers; use median counts for coverage and solid fractions for base error.",
+      "methods": [],
+      "condition": "If long reads",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            400,
+            400
+          ],
+          "snippet": "    std::vector<std::vector<float>> rc = estimate_read_cov(stores, 19, 4);"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            363,
+            375
+          ],
+          "snippet": "                        if ((h >> 40) & smask) continue;"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            380,
+            382
+          ],
+          "snippet": "    if (nall > 1000) {"
+        }
+      ]
+    },
+    {
+      "id": "subsample",
+      "title": "Subsample abundant reads",
+      "detail": "Start with min(1,40/coverage); adjust by global base-weighted quality ranks, then use a fixed hash draw.",
+      "methods": [],
+      "condition": "If long reads",
+      "drops": "unselected long-read fragments",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            399,
+            400
+          ],
+          "snippet": "    double target = te ? atof(te) : 40.0;"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            410,
+            415
+          ],
+          "snippet": "                qge[std::min<int>(90, st->qual[i])] += st->len[i];"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            425,
+            438
+          ],
+          "snippet": "            double p = c > target ? target / c : 1.0;"
+        }
+      ]
+    },
+    {
+      "id": "count",
+      "title": "Count and retain k-mers",
+      "detail": "Bloom-filter canonical k-mers; keep estimated counts ≥2 and protect k-mers from prior contigs.",
+      "methods": [
+        "read_error_handling/kmer_based_correction/solid_kmer_filtering"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            173,
+            176
+          ],
+          "snippet": "T.freeze(P.minc);"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            165,
+            176
+          ],
+          "snippet": "    if (prev && !prev->empty()) {"
+        },
+        {
+          "file": "src/dbg.hpp",
+          "lines": [
+            246,
+            249
+          ],
+          "snippet": "                        const KT& c = fw < rc ? fw : rc;"
+        },
+        {
+          "file": "src/dbg.hpp",
+          "lines": [
+            118,
+            130
+          ],
+          "snippet": "                uint32_t occ = (oc[i] & CMASK) ? (oc[i] & CMASK) + 1 : 1;"
+        }
+      ]
+    },
+    {
+      "id": "rescue",
+      "title": "Restore gaps between anchors",
+      "detail": "Restore ≤1,000,000 missing k-mers between dead ends; long reads need selection, coverage <10, k=21.",
+      "methods": [
+        "read_error_handling/kmer_based_correction/solid_kmer_filtering"
+      ],
+      "condition": "If eligible reads",
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            42,
+            42
+          ],
+          "snippet": "    int mercy_gap = 1000000;"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            177,
+            180
+          ],
+          "snippet": "    if (P.mercy && k <= P.mercy_maxk) {"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            453,
+            465
+          ],
+          "snippet": "    double lowcov = getenv(\"KESTREL_LRMERCYCOV\") ? atof(getenv(\"KESTREL_LRMERCYCOV\")) : 10.0;"
+        },
+        {
+          "file": "src/dbg.hpp",
+          "lines": [
+            345,
+            347
+          ],
+          "snippet": "                    if (last != SIZE_MAX && q > last + 1 && (int)(q - last - 1) <= maxgap) {"
+        },
+        {
+          "file": "src/dbg.hpp",
+          "lines": [
+            379,
+            379
+          ],
+          "snippet": "            T.insert_nolock(p, x, h, 1, false);"
+        }
+      ]
+    },
+    {
+      "id": "graph",
+      "title": "Build de Bruijn unitigs",
+      "detail": "Compact paths and cycles; short k=21,33,55,77,99; long k=21,31 then error-based odd k≤127.",
+      "methods": [
+        "graph_model/de_bruijn_graph/iterative_multi_k_de_bruijn",
+        "repeat_and_path_resolution/path_selection/unitig_extraction",
+        "repeat_and_path_resolution/structure_detection/circular_contig_detection"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            187,
+            194
+          ],
+          "snippet": "        UnitigBuilder<KT> ub(T, k);"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            292,
+            305
+          ],
+          "snippet": "    std::string ks = ke ? ke : \"21,33,55,77,99\";"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            474,
+            484
+          ],
+          "snippet": "        double e = std::min(0.2, std::max(0.001, g_err_est));"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            495,
+            499
+          ],
+          "snippet": "    for (size_t i = 0; i < P.ks.size(); i++) {"
+        },
+        {
+          "file": "src/dbg.hpp",
+          "lines": [
+            425,
+            429
+          ],
+          "snippet": "                for (int b = 0; b < 4; b++) {"
+        },
+        {
+          "file": "src/dbg.hpp",
+          "lines": [
+            494,
+            505
+          ],
+          "snippet": "            if (__builtin_popcount(om) != 1) break;"
+        },
+        {
+          "file": "src/dbg.hpp",
+          "lines": [
+            562,
+            568
+          ],
+          "snippet": "                    if (!C[i] || visited[g]) continue;"
+        },
+        {
+          "file": "src/dbg.hpp",
+          "lines": [
+            589,
+            592
+          ],
+          "snippet": "G.out[2 * u].push_back(2 * (int)u);"
+        },
+        {
+          "file": "src/graph.hpp",
+          "lines": [
+            95,
+            96
+          ],
+          "snippet": "return out[v].size() == 1 && out[v][0] == w && out[w ^ 1].size() == 1 && (w >> 1) != (v >> 1);"
+        }
+      ]
+    },
+    {
+      "id": "tips",
+      "title": "Remove competing tips",
+      "detail": "Clip tips <2k bp with a sibling of equal or higher coverage; compact. Run these 3 cleanup steps ≤3 times.",
+      "methods": [
+        "graph_simplification/dead_end_and_bubble_removal/tip_removal"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            35,
+            37
+          ],
+          "snippet": "    float tipk = 2.0f;"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            47,
+            56
+          ],
+          "snippet": "    for (int r = 0; r < 3; r++) {"
+        },
+        {
+          "file": "src/graph.hpp",
+          "lines": [
+            167,
+            187
+          ],
+          "snippet": "            if (!alive[u] || len(u) >= maxlen) continue;"
+        },
+        {
+          "file": "src/graph.hpp",
+          "lines": [
+            177,
+            178
+          ],
+          "snippet": "c * covfac >= cov[u]"
+        }
+      ]
+    },
+    {
+      "id": "bubbles",
+      "title": "Collapse parallel bubbles",
+      "detail": "Keep top coverage; drop parallel branches ≤4k+100 bp if lengths differ ≤max(5 bp,10 % of kept); compact.",
+      "methods": [
+        "graph_simplification/dead_end_and_bubble_removal/bubble_removal"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            50,
+            51
+          ],
+          "snippet": "        size_t b = G.pop_bubbles(4 * K + 100, 0.1f);"
+        },
+        {
+          "file": "src/graph.hpp",
+          "lines": [
+            251,
+            252
+          ],
+          "snippet": "                    if (indeg(a) == 1 && outdeg(a) == 1 && len(a >> 1) <= maxlen && (out[a][0] >> 1) != (a >> 1))"
+        },
+        {
+          "file": "src/graph.hpp",
+          "lines": [
+            259,
+            267
+          ],
+          "snippet": "                        int best = br[i].second;"
+        }
+      ]
+    },
+    {
+      "id": "weak",
+      "title": "Prune weak graph nodes",
+      "detail": "Remove nodes <3k bp below 20 % of maximum sibling coverage and isolated nodes <2k bp; compact.",
+      "methods": [
+        "graph_simplification/coverage_guided_pruning/local_relative_coverage_pruning"
+      ],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            36,
+            37
+          ],
+          "snippet": "    float weak_ratio = 0.2f;"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            52,
+            56
+          ],
+          "snippet": "        size_t w = G.remove_weak(P.weak_ratio, (int)(P.weakk * K), 0.0f);"
+        },
+        {
+          "file": "src/graph.hpp",
+          "lines": [
+            196,
+            208
+          ],
+          "snippet": "            if (!alive[u] || len(u) >= maxlen) continue;"
+        },
+        {
+          "file": "src/graph.hpp",
+          "lines": [
+            218,
+            221
+          ],
+          "snippet": "            if (!alive[u] || len(u) >= minlen) continue;"
+        }
+      ]
+    },
+    {
+      "id": "junctions",
+      "title": "Trim contig junctions",
+      "detail": "Trim (k−1)/2 per end if all neighbors are ≥500+k bp and ≤1.5× coverage; retain >100 bp; spare circles.",
+      "methods": [],
+      "condition": null,
+      "drops": null,
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            310,
+            310
+          ],
+          "snippet": "    else if (!getenv(\"KESTREL_NOJTRIM\")) prev = graph_contigs_trimmed(lastG, 500 + lastk);"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            515,
+            515
+          ],
+          "snippet": "    else if (!getenv(\"KESTREL_NOJTRIM\")) prev = graph_contigs_trimmed(G, 500 + lastk);"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            118,
+            118
+          ],
+          "snippet": "    int h = (G.k - 1) / 2;"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            126,
+            135
+          ],
+          "snippet": "        c.circ = (G.out[2 * u].size() == 1 && G.out[2 * u][0] == 2 * (int)u && G.out[2 * u + 1].size() == 1);"
+        }
+      ]
+    },
+    {
+      "id": "pairs",
+      "title": "Split at pair-support gaps",
+      "detail": "Use unique 31-mer anchors; cut contigs ≥1 kb below max(1, 0.05 × median) pair support if median ≥4.",
+      "methods": [],
+      "condition": "If ≥2 short-read files",
+      "drops": "contigs <300 bp",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            311,
+            318
+          ],
+          "snippet": "    if (!getenv(\"KESTREL_NOBREAK\") && stores.size() >= 2) {"
+        },
+        {
+          "file": "src/pairbreak.hpp",
+          "lines": [
+            16,
+            16
+          ],
+          "snippet": "    static const int KK = 31;"
+        },
+        {
+          "file": "src/pairbreak.hpp",
+          "lines": [
+            63,
+            63
+          ],
+          "snippet": "            if (!idx.get(f ? fw : rc, v) || v == U64Map::MULTI) continue;"
+        },
+        {
+          "file": "src/pairbreak.hpp",
+          "lines": [
+            75,
+            75
+          ],
+          "snippet": "                if (ok[a] && ok[b] && hc[a] == hc[b] && hst[a] == hst[b] && std::llabs(hs[a] - hs[b]) <= 3) {"
+        },
+        {
+          "file": "src/pairbreak.hpp",
+          "lines": [
+            88,
+            99
+          ],
+          "snippet": "            if (C[i].seq.size() >= 1000) diff[i].assign(C[i].seq.size() + 1, 0);"
+        },
+        {
+          "file": "src/pairbreak.hpp",
+          "lines": [
+            139,
+            157
+          ],
+          "snippet": "            std::vector<int32_t> mid(ph.begin() + 300, ph.end() - 300);"
+        },
+        {
+          "file": "src/pairbreak.hpp",
+          "lines": [
+            150,
+            157
+          ],
+          "snippet": "            double thr = std::max(1.0, 0.05 * med);"
+        }
+      ]
+    },
+    {
+      "id": "output",
+      "title": "Trim circles and write contigs",
+      "detail": "Remove k−1 terminal bases from circles longer than k; write contigs ≥300 bp with length and coverage.",
+      "methods": [],
+      "condition": null,
+      "drops": "contigs <300 bp",
+      "reads": [],
+      "evidence": [
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            321,
+            321
+          ],
+          "snippet": "    write_fasta(outp, prev, lastk, 300);"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            516,
+            516
+          ],
+          "snippet": "    write_fasta(outp, prev, lastk, 300);"
+        },
+        {
+          "file": "src/main.cpp",
+          "lines": [
+            221,
+            226
+          ],
+          "snippet": "        if (c.circ && s.size() > (size_t)k) s.resize(s.size() - (k - 1));"
+        }
+      ]
+    }
+  ],
+  "rows": [
+    [
+      "prepare"
+    ],
+    [
+      "coverage"
+    ],
+    [
+      "subsample"
+    ],
+    [
+      "count"
+    ],
+    [
+      "rescue"
+    ],
+    [
+      "graph"
+    ],
+    [
+      "tips"
+    ],
+    [
+      "bubbles"
+    ],
+    [
+      "weak"
+    ],
+    [
+      "junctions"
+    ],
+    [
+      "pairs"
+    ],
+    [
+      "output"
+    ]
+  ],
+  "loops": [
+    {
+      "first_row": 3,
+      "last_row": 8,
+      "label": "Repeat for each increasing k"
+    }
+  ],
+  "bypass": []
+}

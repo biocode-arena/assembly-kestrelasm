@@ -1,0 +1,26 @@
+{
+  "flow_has_accent_key": false,
+  "flow_stage_count": 12,
+  "flow_stage_titles": [
+    "Load and prepare reads",
+    "Estimate coverage and error",
+    "Subsample abundant reads",
+    "Count and retain k-mers",
+    "Restore gaps between anchors",
+    "Build de Bruijn unitigs",
+    "Remove competing tips",
+    "Collapse parallel bubbles",
+    "Prune weak graph nodes",
+    "Trim contig junctions",
+    "Split at pair-support gaps",
+    "Trim circles and write contigs"
+  ],
+  "tool": "KestrelAsm",
+  "category": "assembly",
+  "ontology_task": "assembly",
+  "feed_date": "2026-11-11",
+  "ontology_row_count": 33,
+  "tool_method_count": 7,
+  "ontology_outside_count": 0,
+  "ontology_alt": "KestrelAsm ranks 4 of 23 in assembly (Combined 93.5, SOTA baseline 84.6). It uses 7 ontology methods; 0 are outside the reference library."
+}
